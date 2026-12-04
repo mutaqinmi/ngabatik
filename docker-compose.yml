@@ -16,6 +16,7 @@ services:
       retries: 10
 
   migrate:
+    image: ghcr.io/mutaqinmi/ngabatik:latest
     build:
       context: .
       target: build
@@ -28,6 +29,7 @@ services:
     restart: 'no'
 
   app:
+    image: ghcr.io/mutaqinmi/ngabatik:latest
     build:
       context: .
       target: runtime
