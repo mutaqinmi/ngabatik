@@ -9,7 +9,15 @@ import {
 	getCatalogBySlug
 } from '../../../lib/server/catalog-data';
 import { db } from '../../../lib/server/db';
-import { catalogs, products, stores } from '../../../lib/server/db/schema';
+import {
+	catalogs,
+	customerOrders,
+	orderStatus,
+	products,
+	stores
+} from '../../../lib/server/db/schema';
+import { listOrdersForStore } from '../../../lib/server/order-data';
+import { validateOrderInput } from '../../../lib/server/order-input';
 import {
 	ProductImageValidationError,
 	removeProductImage,
@@ -20,6 +28,11 @@ import {
 const allowedSizes = new Set(['S', 'M', 'L', 'XL', 'XXL', 'XXXL']);
 const defaultProductCategory = 'Batik Pria';
 const defaultProductColor = 'blue';
+type OrderStatus = (typeof orderStatus.enumValues)[number];
+
+function isOrderStatus(value: string): value is OrderStatus {
+	return orderStatus.enumValues.some((status) => status === value);
+}
 
 function requirePartner(locals: App.Locals) {
 	if (!locals.partner) redirect(303, '/partner/login');
@@ -29,6 +42,22 @@ function requirePartner(locals: App.Locals) {
 function textValue(formData: FormData, key: string): string {
 	const value = formData.get(key);
 	return typeof value === 'string' ? value.trim() : '';
+}
+
+function orderFormValues(formData: FormData) {
+	return {
+		productId: textValue(formData, 'productId'),
+		customerName: textValue(formData, 'customerName'),
+		customerPhone: textValue(formData, 'customerPhone'),
+		address: textValue(formData, 'address'),
+		city: textValue(formData, 'city'),
+		province: textValue(formData, 'province'),
+		postalCode: textValue(formData, 'postalCode'),
+		notes: textValue(formData, 'notes'),
+		quantity: textValue(formData, 'quantity'),
+		size: textValue(formData, 'size'),
+		color: textValue(formData, 'color')
+	};
 }
 
 function slugify(name: string): string {
@@ -111,7 +140,15 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 	const partner = requirePartner(locals);
 	const path = params.path ?? 'products';
 	const validPath =
-		['products', 'catalog', 'store', 'products/new', 'catalog/new'].includes(path) ||
+		[
+			'products',
+			'catalog',
+			'store',
+			'products/new',
+			'catalog/new',
+			'orders',
+			'orders/new'
+		].includes(path) ||
 		/^products\/\d+$/.test(path) ||
 		/^catalog\/(?:edit\/)?[a-z0-9-]+$/.test(path);
 	if (!validPath) error(404, 'Halaman mitra tidak ditemukan');
@@ -120,6 +157,7 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 		listStoreCatalogs(partner.storeId),
 		listProducts({ storeId: partner.storeId })
 	]);
+	const storeOrders = path === 'orders' ? await listOrdersForStore(partner.storeId) : [];
 
 	let activeCatalog = null;
 	let editingProduct = null;
@@ -154,6 +192,7 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 		},
 		products: storeProducts,
 		catalogs: storeCatalogs,
+		orders: storeOrders,
 		activeCatalog,
 		editingProduct
 	};
@@ -342,6 +381,83 @@ export const actions: Actions = {
 
 		if (!deleted) error(404, 'Produk tidak ditemukan');
 		redirect(303, '/partner/products');
+	},
+
+	createOfflineOrder: async ({ locals, request }) => {
+		const partner = requirePartner(locals);
+		const formData = await request.formData();
+		const productId = textValue(formData, 'productId');
+		const values = orderFormValues(formData);
+		const numericProductId = Number(productId);
+		if (
+			!/^\d+$/.test(productId) ||
+			!Number.isSafeInteger(numericProductId) ||
+			numericProductId < 1
+		) {
+			return fail(400, { message: 'Pilih produk yang valid.', values });
+		}
+
+		const [product] = await db
+			.select({
+				id: products.id,
+				name: products.name,
+				price: products.price,
+				color: products.color,
+				sizes: products.sizes
+			})
+			.from(products)
+			.where(and(eq(products.id, numericProductId), eq(products.storeId, partner.storeId)))
+			.limit(1);
+		if (!product) {
+			return fail(400, { message: 'Produk tidak ditemukan di toko Anda.', values });
+		}
+
+		const validated = validateOrderInput(formData, {
+			id: String(product.id),
+			sizes: product.sizes,
+			color: product.color === 'green' ? 'green' : 'blue'
+		});
+		if ('error' in validated) return fail(400, { message: validated.error, values });
+
+		await db.insert(customerOrders).values({
+			storeId: partner.storeId,
+			productId: product.id,
+			productName: product.name,
+			unitPrice: product.price,
+			quantity: validated.value.quantity,
+			size: validated.value.size,
+			color: validated.value.color,
+			customerName: validated.value.customerName,
+			customerPhone: validated.value.customerPhone,
+			address: validated.value.address,
+			city: validated.value.city,
+			province: validated.value.province,
+			postalCode: validated.value.postalCode,
+			notes: validated.value.notes,
+			source: 'offline',
+			status: 'confirmed'
+		});
+
+		redirect(303, '/partner/orders');
+	},
+
+	updateOrderStatus: async ({ locals, request }) => {
+		const partner = requirePartner(locals);
+		const formData = await request.formData();
+		const id = Number(textValue(formData, 'id'));
+		const status = textValue(formData, 'status');
+		if (!Number.isSafeInteger(id) || id < 1 || !isOrderStatus(status)) {
+			return fail(400, { message: 'Status atau pesanan tidak valid.' });
+		}
+
+		const [updatedOrder] = await db
+			.update(customerOrders)
+			.set({ status, updatedAt: new Date() })
+			.where(and(eq(customerOrders.id, id), eq(customerOrders.storeId, partner.storeId)))
+			.returning({ id: customerOrders.id });
+		if (!updatedOrder) error(404, 'Pesanan tidak ditemukan');
+
+		return { message: 'Status pesanan berhasil diperbarui.' };
 	},
 
 	updateStore: async ({ locals, request }) => {

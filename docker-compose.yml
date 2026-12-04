@@ -6,7 +6,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-ngabatik}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports:
-      - '5432:5432'
+      - '${POSTGRES_PORT:-5432}:5432'
     volumes:
       - ngabatik-postgres:/var/lib/postgresql/data
     healthcheck:
@@ -15,5 +15,50 @@ services:
       timeout: 5s
       retries: 10
 
+  migrate:
+    build:
+      context: .
+      target: build
+    environment:
+      DATABASE_URL: 'postgres://${POSTGRES_USER:-ngabatik}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-ngabatik}'
+    command: ['npm', 'run', 'db:migrate']
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  app:
+    build:
+      context: .
+      target: runtime
+    environment:
+      DATABASE_URL: 'postgres://${POSTGRES_USER:-ngabatik}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-ngabatik}'
+      HOST: 0.0.0.0
+      PORT: 3000
+      NODE_ENV: production
+      ORIGIN: ${ORIGIN:-http://localhost:${APP_PORT:-3000}}
+      BODY_SIZE_LIMIT: 6M
+    ports:
+      - '${APP_PORT:-3000}:3000'
+    volumes:
+      - ngabatik-uploads:/app/static/uploads
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
 volumes:
   ngabatik-postgres:
+  ngabatik-uploads:

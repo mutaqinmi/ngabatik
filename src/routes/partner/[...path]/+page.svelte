@@ -8,6 +8,7 @@
 	import Search from '@lucide/svelte/icons/search';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { resolve } from '$app/paths';
+	import OrderContactFields from '#lib/components/OrderContactFields.svelte';
 	import PartnerNav from '#lib/components/PartnerNav.svelte';
 	import SiteFooter from '#lib/components/SiteFooter.svelte';
 	import SiteHeader from '#lib/components/SiteHeader.svelte';
@@ -28,14 +29,24 @@
 						? 'catalog-edit'
 						: path.startsWith('catalog/')
 							? 'catalog-detail'
-							: path === 'products/new'
-								? 'product-form'
-								: path.startsWith('products/')
-									? 'product-edit'
-									: 'store'
+							: path === 'orders'
+								? 'orders'
+								: path === 'orders/new'
+									? 'offline-order-form'
+									: path === 'products/new'
+										? 'product-form'
+										: path.startsWith('products/')
+											? 'product-edit'
+											: 'store'
 	);
-	let activeNav: 'products' | 'catalog' | 'store' = $derived(
-		path.startsWith('catalog') ? 'catalog' : path === 'store' ? 'store' : 'products'
+	let activeNav: 'products' | 'catalog' | 'orders' | 'store' = $derived(
+		path.startsWith('catalog')
+			? 'catalog'
+			: path.startsWith('orders')
+				? 'orders'
+				: path === 'store'
+					? 'store'
+					: 'products'
 	);
 	let pageTitle = $derived(
 		pageType === 'products'
@@ -50,8 +61,53 @@
 							? 'Tambah Produk'
 							: pageType === 'product-edit'
 								? (data.editingProduct?.name ?? 'Edit Produk')
-								: 'Profil Toko'
+								: pageType === 'orders'
+									? 'Pesanan'
+									: pageType === 'offline-order-form'
+										? 'Catat Pesanan Offline'
+										: 'Profil Toko'
 	);
+	const orderStatuses = [
+		{ value: 'new', label: 'Pesanan baru' },
+		{ value: 'confirmed', label: 'Dikonfirmasi' },
+		{ value: 'preparing', label: 'Disiapkan' },
+		{ value: 'shipped', label: 'Dikirim' },
+		{ value: 'completed', label: 'Selesai' },
+		{ value: 'cancelled', label: 'Dibatalkan' }
+	];
+	const orderStatusLabels = Object.fromEntries(
+		orderStatuses.map(({ value, label }) => [value, label])
+	) as Record<string, string>;
+	let offlineProductId = $state('');
+	let offlineProduct = $derived(
+		data.products.find(
+			(product) =>
+				product.id ===
+				(offlineProductId ||
+					actionText(form && 'values' in form ? form.values : undefined, 'productId'))
+		) ?? data.products[0]
+	);
+	let offlineSize = $state('');
+	let offlineColor = $state('');
+	let actionValues = $derived(
+		form && 'values' in form
+			? {
+					customerName: actionText(form.values, 'customerName'),
+					customerPhone: actionText(form.values, 'customerPhone'),
+					address: actionText(form.values, 'address'),
+					city: actionText(form.values, 'city'),
+					province: actionText(form.values, 'province'),
+					postalCode: actionText(form.values, 'postalCode'),
+					notes: actionText(form.values, 'notes')
+				}
+			: undefined
+	);
+
+	function actionText(values: unknown, key: string): string | undefined {
+		if (!values || typeof values !== 'object' || !(key in values)) return undefined;
+		const value = (values as Record<string, unknown>)[key];
+		return typeof value === 'string' ? value : undefined;
+	}
 	let filteredProducts = $derived(
 		data.products.filter((product) => product.name.toLowerCase().includes(query.toLowerCase()))
 	);
@@ -79,7 +135,183 @@
 		{pageTitle}
 	</div>
 
-	{#if pageType === 'products'}
+	{#if pageType === 'orders'}
+		<div class="heading-row">
+			<div>
+				<h1>Pesanan</h1>
+				<p class="muted">Kelola pesanan online dan catat pesanan langsung di toko.</p>
+			</div>
+			<a class="action-button" href={resolve('/partner/[...path]', { path: 'orders/new' })}>
+				<Plus size={16} strokeWidth={1.8} aria-hidden="true" />Catat Pesanan Offline
+			</a>
+		</div>
+		{#if data.orders.length}
+			<div class="order-list">
+				{#each data.orders as order (order.id)}
+					<article class="order-card">
+						<div class="order-card-heading">
+							<div>
+								<strong>Pesanan #{order.id}</strong>
+								<span class="order-source">
+									{order.source === 'offline' ? 'Offline' : 'Online'}
+								</span>
+								<span class="order-current-status">
+									{orderStatusLabels[order.status] ?? order.status}
+								</span>
+							</div>
+							<time datetime={order.createdAt.toISOString()}>
+								{new Intl.DateTimeFormat('id-ID', {
+									dateStyle: 'medium',
+									timeStyle: 'short'
+								}).format(order.createdAt)}
+							</time>
+						</div>
+						<div class="order-card-content">
+							<div>
+								<h2>{order.productName}</h2>
+								<p>
+									{order.quantity} × {formatPrice(order.unitPrice)}
+									{#if order.size}
+										· Ukuran {order.size}{/if}
+									· {order.color === 'green' ? 'Hijau' : 'Biru'}
+								</p>
+								<strong class="order-total">{formatPrice(order.quantity * order.unitPrice)}</strong>
+							</div>
+							<div class="order-customer">
+								<strong>{order.customerName}</strong>
+								<a href={`tel:${order.customerPhone}`}>{order.customerPhone}</a>
+								<p>
+									{order.address}, {order.city}, {order.province}
+									{#if order.postalCode}
+										{order.postalCode}{/if}
+								</p>
+								{#if order.notes}<p class="order-notes">Catatan: {order.notes}</p>{/if}
+							</div>
+						</div>
+						<form class="order-status-form" method="POST" action="?/updateOrderStatus">
+							<input type="hidden" name="id" value={order.id} />
+							<label>
+								Status pesanan
+								<select name="status" value={order.status}>
+									{#each orderStatuses as status (status.value)}
+										<option value={status.value}>{status.label}</option>
+									{/each}
+								</select>
+							</label>
+							<button type="submit">Perbarui Status</button>
+						</form>
+					</article>
+				{/each}
+			</div>
+		{:else}
+			<div class="empty-orders">
+				<h2>Belum ada pesanan</h2>
+				<p>Pesanan pelanggan dan pesanan offline yang Anda catat akan muncul di sini.</p>
+				<a class="action-button" href={resolve('/partner/[...path]', { path: 'orders/new' })}>
+					<Plus size={16} strokeWidth={1.8} aria-hidden="true" />Catat Pesanan Offline
+				</a>
+			</div>
+		{/if}
+	{:else if pageType === 'offline-order-form'}
+		<div class="heading-row">
+			<div>
+				<h1>Catat Pesanan Offline</h1>
+				<p class="muted">Simpan pesanan yang diterima langsung oleh toko agar mudah dilacak.</p>
+			</div>
+		</div>
+		{#if data.products.length}
+			<form class="offline-order-form" method="POST" action="?/createOfflineOrder">
+				<section>
+					<h2>Detail pesanan</h2>
+					<label>
+						Produk
+						<select
+							name="productId"
+							value={offlineProductId ||
+								actionText(form && 'values' in form ? form.values : undefined, 'productId') ||
+								data.products[0]?.id}
+							required
+							onchange={(event) => {
+								offlineProductId = event.currentTarget.value;
+								offlineSize = '';
+								offlineColor = '';
+							}}
+						>
+							{#each data.products as product (product.id)}
+								<option value={product.id}>{product.name} · {formatPrice(product.price)}</option>
+							{/each}
+						</select>
+					</label>
+					<div class="form-columns">
+						{#if offlineProduct?.sizes.length}
+							<label>
+								Ukuran
+								<select
+									name="size"
+									value={offlineSize ||
+										actionText(form && 'values' in form ? form.values : undefined, 'size') ||
+										''}
+									required
+									onchange={(event) => (offlineSize = event.currentTarget.value)}
+								>
+									<option value="" disabled>Pilih ukuran</option>
+									{#each offlineProduct.sizes as size (size)}
+										<option value={size}>{size}</option>
+									{/each}
+								</select>
+							</label>
+						{:else}
+							<input type="hidden" name="size" value="" />
+						{/if}
+						<label>
+							Warna
+							<select
+								name="color"
+								value={offlineColor ||
+									actionText(form && 'values' in form ? form.values : undefined, 'color') ||
+									offlineProduct?.color ||
+									'blue'}
+								required
+								onchange={(event) => (offlineColor = event.currentTarget.value)}
+							>
+								<option value="blue">Biru</option>
+								<option value="green">Hijau</option>
+							</select>
+						</label>
+						<label>
+							Jumlah
+							<input
+								name="quantity"
+								type="number"
+								min="1"
+								max="99"
+								value={actionText(form && 'values' in form ? form.values : undefined, 'quantity') ||
+									'1'}
+								required
+							/>
+						</label>
+					</div>
+					<p class="muted">Pesanan offline akan langsung tercatat dengan status dikonfirmasi.</p>
+				</section>
+				<section>
+					<h2>Data pelanggan dan pengiriman</h2>
+					<OrderContactFields values={actionValues} />
+				</section>
+				{#if form?.message}<p class="feedback" role="alert">{form.message}</p>{/if}
+				<button class="action-button" type="submit">
+					<Save size={16} strokeWidth={1.8} aria-hidden="true" />Simpan Pesanan
+				</button>
+			</form>
+		{:else}
+			<div class="empty-orders">
+				<h2>Tambahkan produk terlebih dahulu</h2>
+				<p>Pesanan offline harus dikaitkan dengan produk di toko Anda.</p>
+				<a class="action-button" href={resolve('/partner/[...path]', { path: 'products/new' })}>
+					<Plus size={16} strokeWidth={1.8} aria-hidden="true" />Tambah Produk
+				</a>
+			</div>
+		{/if}
+	{:else if pageType === 'products'}
 		<div class="heading-row">
 			<h1>Selamat Datang, <em>{data.store.name}.</em></h1>
 		</div>
@@ -556,6 +788,191 @@
 		font-size: 11px;
 	}
 
+	.order-list {
+		display: grid;
+		gap: 16px;
+		margin-top: 28px;
+	}
+
+	.order-card,
+	.offline-order-form section,
+	.empty-orders {
+		padding: 22px;
+		border: 1px solid rgba(34, 28, 20, 0.14);
+		border-radius: 8px;
+		background: white;
+	}
+
+	.order-card-heading,
+	.order-card-heading > div {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+	}
+
+	.order-card-heading {
+		justify-content: space-between;
+		padding-bottom: 14px;
+		border-bottom: 1px solid rgba(34, 28, 20, 0.1);
+	}
+
+	.order-card-heading > div {
+		flex-wrap: wrap;
+	}
+
+	.order-card-heading > div > strong {
+		font-size: 14px;
+	}
+
+	.order-source {
+		padding: 4px 8px;
+		border-radius: 20px;
+		color: var(--dark-blue);
+		background: rgba(134, 175, 205, 0.2);
+		font-size: 11px;
+	}
+
+	.order-current-status {
+		padding: 4px 8px;
+		border-radius: 20px;
+		color: var(--dark);
+		background: var(--light-gold);
+		font-size: 11px;
+	}
+
+	.order-card-heading time {
+		color: #777;
+		font-size: 11px;
+	}
+
+	.order-card-content {
+		display: grid;
+		grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+		gap: 24px;
+		padding: 18px 0;
+	}
+
+	.order-card-content h2,
+	.offline-order-form h2,
+	.empty-orders h2 {
+		margin: 0;
+		font:
+			20px 'Playfair Display',
+			serif;
+	}
+
+	.order-card-content p {
+		margin: 7px 0;
+		color: #666;
+		font-size: 12px;
+		line-height: 1.65;
+	}
+
+	.order-card-content .order-total {
+		display: block;
+		margin-top: 10px;
+		font-size: 14px;
+	}
+
+	.order-customer {
+		min-width: 0;
+	}
+
+	.order-customer > strong,
+	.order-customer > a {
+		display: block;
+		font-size: 13px;
+	}
+
+	.order-customer > a {
+		margin-top: 4px;
+		color: var(--dark-blue);
+	}
+
+	.order-customer .order-notes {
+		padding: 8px 10px;
+		border-radius: 4px;
+		background: var(--light-gold);
+	}
+
+	.order-status-form {
+		display: flex;
+		align-items: end;
+		gap: 12px;
+	}
+
+	.order-status-form label,
+	.offline-order-form label {
+		display: grid;
+		flex: 1;
+		gap: 7px;
+		font-size: 12px;
+		font-weight: 500;
+	}
+
+	.order-status-form select,
+	.offline-order-form input,
+	.offline-order-form select {
+		width: 100%;
+		min-height: 42px;
+		padding: 9px 10px;
+		border: 1px solid rgba(34, 28, 20, 0.2);
+		border-radius: 5px;
+		background: white;
+		color: var(--dark);
+		font:
+			13px 'Poppins',
+			sans-serif;
+	}
+
+	.order-status-form button {
+		min-height: 38px;
+		padding: 0 14px;
+		border: 0;
+		border-radius: 5px;
+		color: white;
+		background: var(--dark-blue);
+		font:
+			500 12px 'Poppins',
+			sans-serif;
+		cursor: pointer;
+	}
+
+	.offline-order-form {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 20px;
+		margin-top: 26px;
+	}
+
+	.offline-order-form section {
+		display: grid;
+		align-content: start;
+		gap: 18px;
+	}
+
+	.offline-order-form .muted {
+		margin: 0;
+		font-size: 12px;
+	}
+
+	.offline-order-form > .feedback,
+	.offline-order-form > button {
+		grid-column: 1 / -1;
+		justify-self: start;
+	}
+
+	.empty-orders {
+		margin-top: 28px;
+		text-align: center;
+	}
+
+	.empty-orders p {
+		margin: 8px 0 18px;
+		color: #777;
+		font-size: 13px;
+	}
+
 	.edit-form {
 		display: grid;
 		grid-template-columns: 1.3fr 0.9fr;
@@ -795,6 +1212,22 @@
 
 		.edit-form section {
 			padding: 18px;
+		}
+
+		.offline-order-form,
+		.order-card-content {
+			grid-template-columns: 1fr;
+		}
+
+		.order-card,
+		.offline-order-form section,
+		.empty-orders {
+			padding: 18px;
+		}
+
+		.order-status-form {
+			align-items: stretch;
+			flex-direction: column;
 		}
 	}
 

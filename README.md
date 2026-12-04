@@ -57,14 +57,19 @@ You can preview the production build with `npm run preview`.
 
 ## Database-backed partner and product flows
 
-The application uses PostgreSQL through Drizzle ORM. Configure `DATABASE_URL` in `.env`, then apply the checked-in migrations:
+The application uses PostgreSQL through Drizzle ORM. For the full Docker Compose stack, copy `.env.example` to `.env`, set a private `POSTGRES_PASSWORD` using URL-safe characters, and run:
 
 ```sh
-npm run db:start
-npm run db:migrate
-npm run dev
+cp .env.example .env
+docker compose up --build
 ```
 
-Register a partner account at `/partner/register`. Partner accounts can manage their store profile, catalogs, and products; the public catalog, product details, and store pages read from the same database.
+Compose starts PostgreSQL, waits for it to become healthy, applies migrations, and then starts the production SvelteKit server. The app is available at `http://localhost:3000`; PostgreSQL remains accessible from the host at port `5432` by default. Override `APP_PORT` or `POSTGRES_PORT` in `.env` if those ports are already in use.
 
-Partner product forms accept JPG, PNG, and WebP files up to 5 MB. Files are stored locally in `static/uploads` and served from `/uploads`; the directory is excluded from version control. Use object storage instead of local files when deploying to an environment with ephemeral or multiple application instances.
+The database and uploaded product images use named volumes and survive container recreation. Stop the stack with `docker compose down`; `docker compose down -v` also permanently removes both volumes and their data.
+
+To run the app outside Docker, use the `DATABASE_URL` in `.env` with the host address `localhost`, start the database with `docker compose up -d postgres`, then run `npm run db:migrate` and `npm run dev`. Register a partner account at `/partner/register`. Partner accounts can manage their store profile, catalogs, products, and orders; the public catalog, product details, and store pages read from the same database.
+
+Partner product forms accept JPG, PNG, and WebP files up to 5 MB. Files are stored locally in `static/uploads` and served from `/uploads`; the directory is excluded from version control and persisted in Compose with a named volume. Use object storage instead of local files when deploying to an environment with ephemeral or multiple application instances.
+
+Customers can submit a product order from its detail page. Orders are saved for the product's store and appear in the partner's **Pesanan** page, where the partner can update order status. Partners can also record orders received in person or by phone. NgaBatik does not process payments; partners contact customers directly to confirm payment and delivery.

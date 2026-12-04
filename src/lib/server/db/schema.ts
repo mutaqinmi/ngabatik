@@ -1,4 +1,25 @@
-import { index, integer, pgTable, serial, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import {
+	check,
+	index,
+	integer,
+	pgEnum,
+	pgTable,
+	serial,
+	text,
+	timestamp,
+	uniqueIndex
+} from 'drizzle-orm/pg-core';
+
+export const orderStatus = pgEnum('order_status', [
+	'new',
+	'confirmed',
+	'preparing',
+	'shipped',
+	'completed',
+	'cancelled'
+]);
+export const orderSource = pgEnum('order_source', ['online', 'offline']);
 
 export const task = pgTable('task', {
 	id: serial('id').primaryKey(),
@@ -87,5 +108,38 @@ export const products = pgTable(
 		index('products_store_id_idx').on(table.storeId),
 		index('products_catalog_id_idx').on(table.catalogId),
 		index('products_created_at_idx').on(table.createdAt)
+	]
+);
+
+export const customerOrders = pgTable(
+	'customer_orders',
+	{
+		id: serial('id').primaryKey(),
+		storeId: integer('store_id')
+			.notNull()
+			.references(() => stores.id),
+		productId: integer('product_id').references(() => products.id, { onDelete: 'set null' }),
+		productName: text('product_name').notNull(),
+		unitPrice: integer('unit_price').notNull(),
+		quantity: integer('quantity').notNull(),
+		size: text('size').notNull().default(''),
+		color: text('color').notNull(),
+		customerName: text('customer_name').notNull(),
+		customerPhone: text('customer_phone').notNull(),
+		address: text('address').notNull(),
+		city: text('city').notNull(),
+		province: text('province').notNull(),
+		postalCode: text('postal_code').notNull().default(''),
+		notes: text('notes').notNull().default(''),
+		source: orderSource('source').notNull().default('online'),
+		status: orderStatus('status').notNull().default('new'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+		updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(table) => [
+		index('customer_orders_store_created_idx').on(table.storeId, table.createdAt),
+		index('customer_orders_store_status_idx').on(table.storeId, table.status),
+		check('customer_orders_quantity_positive', sql`${table.quantity} > 0`),
+		check('customer_orders_price_nonnegative', sql`${table.unitPrice} >= 0`)
 	]
 );

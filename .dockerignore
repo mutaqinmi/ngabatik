@@ -1,0 +1,11 @@
+.git
+.env
+.env.*
+!.env.example
+node_modules
+.svelte-kit
+build
+coverage
+static/uploads/*
+!static/uploads/.gitkeep
+npm-debug.log*

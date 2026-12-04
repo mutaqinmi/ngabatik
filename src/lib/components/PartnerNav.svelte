@@ -4,7 +4,7 @@
 	import { resolve } from '$app/paths';
 
 	type Props = {
-		active: 'products' | 'catalog' | 'store';
+		active: 'products' | 'catalog' | 'orders' | 'store';
 	};
 
 	let { active }: Props = $props();
@@ -22,6 +22,9 @@
 	</a>
 	<a class:active={active === 'store'} href={resolve('/partner/[...path]', { path: 'store' })}>
 		Profil Toko
+	</a>
+	<a class:active={active === 'orders'} href={resolve('/partner/[...path]', { path: 'orders' })}>
+		Pesanan
 	</a>
 	<a
 		class="partner-user"
@@ -51,6 +54,7 @@
 		color: var(--dark);
 		font-size: 14px;
 		text-decoration: none;
+		white-space: nowrap;
 	}
 
 	.partner-nav a.active::after {
@@ -89,6 +93,12 @@
 	@media (max-width: 720px) {
 		.partner-nav {
 			gap: 18px;
+			overflow-x: auto;
+			scrollbar-width: none;
+		}
+
+		.partner-nav::-webkit-scrollbar {
+			display: none;
 		}
 
 		.partner-nav form {

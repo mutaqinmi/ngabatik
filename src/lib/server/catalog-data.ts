@@ -80,7 +80,9 @@ export async function listProducts(filters: ProductFilters = {}): Promise<BatikP
 
 export async function getProductById(id: string): Promise<BatikProduct | null> {
 	if (!/^\d+$/.test(id)) return null;
-	const [product] = await listProducts({ productId: Number(id) });
+	const productId = Number(id);
+	if (!Number.isSafeInteger(productId) || productId < 1) return null;
+	const [product] = await listProducts({ productId });
 	return product ?? null;
 }
 

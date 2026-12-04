@@ -119,13 +119,12 @@
 			</div>
 
 			<div class="actions">
-				{#if data.product.store.phone}
-					<a class="button" href={`tel:${data.product.store.phone}`}>Hubungi Penjual</a>
-				{:else}
-					<a class="button" href={resolve('/stores/[id]', { id: data.product.store.slug })}>
-						Hubungi Penjual
-					</a>
-				{/if}
+				<form method="GET" action={resolve('/orders/new')}>
+					<input type="hidden" name="productId" value={data.product.id} />
+					<input type="hidden" name="size" value={selectedSize} />
+					<input type="hidden" name="color" value={activeColor} />
+					<button class="button" type="submit">Hubungi Mitra</button>
+				</form>
 				<a class="outline-button" href="#profil-toko">Profil Toko</a>
 			</div>
 		</section>
@@ -338,6 +337,10 @@
 		margin-top: 24px;
 	}
 
+	.actions form {
+		margin: 0;
+	}
+
 	.button,
 	.outline-button {
 		min-height: 40px;
@@ -347,7 +350,10 @@
 		padding: 0 18px;
 		border: 1px solid var(--blue);
 		border-radius: 5px;
-		font-size: 13px;
+		font:
+			13px 'Poppins',
+			sans-serif;
+		cursor: pointer;
 	}
 
 	.button {
